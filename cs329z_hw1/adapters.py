@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+from cs329z_hw1.bm25 import bm25_build_index, bm25_search
 from cs329z_hw1.email_digest import daily_digest
 from cs329z_hw1.email_priority import prioritize
 from cs329z_hw1.types import (
@@ -94,7 +95,7 @@ def run_bm25_build(docs: list[str]) -> Any:
     back to ``run_bm25_search``. The index over the archive must build in
     under 15 seconds.
     """
-    raise NotImplementedError
+    return bm25_build_index(docs)
 
 
 def run_bm25_search(index: Any, query: str, k: int) -> list[tuple[int, float]]:
@@ -115,7 +116,7 @@ def run_bm25_search(index: Any, query: str, k: int) -> list[tuple[int, float]]:
       query on average over the archive, and 2 ms for a term that occurs in
       3 of 200,000 documents.
     """
-    raise NotImplementedError
+    return  bm25_search(index, query, k)
 
 
 def run_email_qa(

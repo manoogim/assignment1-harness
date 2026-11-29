@@ -1,3 +1,14 @@
+# TODO(digest):
+#  - shared pacing module (cs329z_hw1/pacing.py): _Pacer + call_model with RateLimitError retry,
+#    used by prioritize and by the digest writing call; BudgetExceeded passes through
+#  - classify concurrently: ThreadPoolExecutor(max_workers=8).map(prioritize, emails)
+#  - wrap the writing call: OutputTruncated / other errors -> fallback string, never raise
+#  - after the call: if len(text.split()) > LIMIT, one retry with the reply appended + "rewrite under 250"
+#    (keep the shorter); append "... and N other routine updates" in code
+#  - empty day: plain sentence, not str(dict)
+#  - make_thread: x.get('date') or '' (no KeyError); decide on the thread_id assertion
+#  - fix SYSTEM_PROMPT inconsistencies (key names, stale "urgent_emails", non-JSON example)
+
 from dataclasses import dataclass
 import json
 import re
@@ -179,9 +190,7 @@ def daily_digest(emails: list[Email], lm: LMCallable) :
         digest_json = lm(messages)
         words = digest_json.split()
         print(f' digest length equals {len(words)}')
-        dict = parse_json_reply(digest_json)
-        print('------------------------------------------------')
-        print(dict)
+
         if len(words) > LIMIT:
             # TODO add nudge to the prompt, then retry 
             words = words[:LIMIT]
