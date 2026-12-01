@@ -63,21 +63,21 @@ def _from_json(t):
 
 def parse_reply_robustly(text):
     """-> ("search", query) | ("done", answer, ids) | ("none",). Never raises."""
-    t = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (text or "").strip())
-    if not t:
-        return ("none",)
-    r = _from_json(t)
+    # t = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", (text or "").strip())
+    # if not t:
+    #     return ("none",)
+    r = _from_json(text)
     if r:
         return r
-    m = _SEARCH_TAG.search(t)
-    if m and _value(m.group(1)):
-        return ("search", _value(m.group(1)))
-    for m in _SEARCH_LINE.finditer(t):
-        if _value(m.group(1)):
-            return ("search", _value(m.group(1)))
-    m = _ANSWER.search(t)
-    if m:
-        a = re.split(r"[,;]?\s*(?:based on|supported by|see)\b", m.group(1))[0]
-        if _value(a):
-            return ("done", _value(a), _EM_ID.findall(t))
+    # m = _SEARCH_TAG.search(t)
+    # if m and _value(m.group(1)):
+    #     return ("search", _value(m.group(1)))
+    # for m in _SEARCH_LINE.finditer(t):
+    #     if _value(m.group(1)):
+    #         return ("search", _value(m.group(1)))
+    # m = _ANSWER.search(t)
+    # if m:
+    #     a = re.split(r"[,;]?\s*(?:based on|supported by|see)\b", m.group(1))[0]
+    #     if _value(a):
+    #         return ("done", _value(a), _EM_ID.findall(t))
     return ("none",)
