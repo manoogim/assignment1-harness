@@ -1,9 +1,8 @@
 import datetime
 import re
 
-from openai import RateLimitError
-
-from cs329z_hw1.llm import LM, BudgetExceeded, OutputTruncated
+from cs329z_hw1.llm import BudgetExceeded, OutputTruncated
+from cs329z_hw1.pacer import PACER
 from cs329z_hw1.types import Email, LMCallable
 
 SYSTEM_PROMPT = """You triage email for its recipient, at the time it was sent.
@@ -57,36 +56,6 @@ def build_user_prompt(email):
             f"{email_body}")
     return user_prompt
 
-import threading, time, random
-# from cs329z_hw1.llm import LM, BudgetExceeded, OutputTruncated
-
-class _Pacer:
-    def __init__(self, per_minute):
-        self.gap = 60.0 / per_minute
-        self.lock = threading.Lock()
-        self.next = 0.0
-    def wait(self):
-        with self.lock:                       # reserve a slot under the lock...
-            now = time.monotonic()
-            start = max(now, self.next)
-            self.next = start + self.gap
-        time.sleep(max(0.0, start - now))     # ...sleep outside it
-
-_PACER = _Pacer(per_minute=18)                # a little under 20
-
-def call_model(lm: LMCallable, messages: list[dict], max_retries: int = 3) -> str:
-    for attempt in range(max_retries + 1):
-        if isinstance(lm, LM):
-            _PACER.wait()
-        try:
-            return lm(messages) or ""
-        except RateLimitError as e:
-            if attempt == max_retries:
-                raise e
-            print(f"Rate limited (attempt {attempt + 1}), sleeping: {str(e)[:120]}")
-            time.sleep(20 + random.random() * 10)
-    return "unreachable"
-
 def error_reason(desc, email, ex):
     detail = " ".join(str(ex).split())[:200]   # collapse newlines so the reason stays one line
     return f'{desc}, email={email.get("id")}, {type(ex).__name__}: {detail}'
@@ -98,7 +67,7 @@ def prioritize(email: Email, lm: LMCallable):
         return {"category": "unknown", "reason": error_reason('Prompt build failed', email, e)}
     
     try:
-        reply = call_model(
+        reply = PACER.call_model(
             lm,  [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content} ]
         ) 
     

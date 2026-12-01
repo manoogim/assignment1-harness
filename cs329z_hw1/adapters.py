@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+from cs329z_hw1.email_qa import email_qa
 from cs329z_hw1.bm25 import bm25_build_index, bm25_search
 from cs329z_hw1.email_digest import daily_digest
 from cs329z_hw1.email_priority import prioritize
@@ -142,7 +143,7 @@ def run_email_qa(
       contain an accepted answer, and the ``support`` of every correct
       answer includes at least one gold email.
     """
-    raise NotImplementedError
+    return email_qa(question, search, lm)
 
 
 # ======================================================================
