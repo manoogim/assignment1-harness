@@ -29,12 +29,12 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from cs329z_hw1.tool_protocol import format_tool_call, parse_response, render_tools
-from cs329z_hw1.tool_registry import tool_registry
-from cs329z_hw1.email_qa import email_qa
-from cs329z_hw1.bm25 import bm25_build_index, bm25_search
-from cs329z_hw1.email_digest import daily_digest
-from cs329z_hw1.email_priority import prioritize
+from cs329z_hw1.pipelines.pipeline2.tool_protocol import format_tool_call, parse_response, render_tools
+from cs329z_hw1.pipelines.pipeline2.tool_registry import tool_registry
+from cs329z_hw1.pipelines.pipeline1.email_qa import email_qa
+from cs329z_hw1.pipelines.pipeline1.bm25 import bm25_build_index, bm25_search
+from cs329z_hw1.pipelines.pipeline1.email_digest import daily_digest
+from cs329z_hw1.pipelines.pipeline1.email_priority import prioritize
 from cs329z_hw1.types import (
     AgentConfig,
     DocWindow,

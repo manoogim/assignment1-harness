@@ -1,5 +1,5 @@
 import math, random
-from cs329z_hw1.bm25 import BM25Index
+from cs329z_hw1.pipelines.pipeline1.bm25 import BM25Index
 from cs329z_hw1.tokenizer import tokenize
 
 def brute(docs, query, k, k1=1.5, b=0.75):
