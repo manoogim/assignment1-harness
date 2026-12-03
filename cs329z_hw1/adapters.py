@@ -29,6 +29,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+from cs329z_hw1.tool_protocol import format_tool_call, parse_response, render_tools
+from cs329z_hw1.tool_registry import tool_registry
 from cs329z_hw1.email_qa import email_qa
 from cs329z_hw1.bm25 import bm25_build_index, bm25_search
 from cs329z_hw1.email_digest import daily_digest
@@ -175,7 +177,7 @@ def run_tool_registry(tools: list[ToolSpec]) -> Any:
       ``fn(**args)``: status "ok", ``content == str(return value)``.
     * The registry keeps working after any of these outcomes.
     """
-    raise NotImplementedError
+    return tool_registry(tools)
 
 
 def run_render_tools(schemas: list[dict]) -> str:
@@ -187,7 +189,7 @@ def run_render_tools(schemas: list[dict]) -> str:
     this text, the model must write a correct call for at least 18 of the 20
     requests in tests/fixtures/agent_protocol_requests.json.
     """
-    raise NotImplementedError
+    return render_tools(schemas)
 
 
 def run_parse_response(text: str) -> ParsedResponse:
@@ -207,7 +209,7 @@ def run_parse_response(text: str) -> ParsedResponse:
       is exactly the original call, never a different one. If the cut is
       inside the arguments, ``tool_call`` is None and ``error`` is set.
     """
-    raise NotImplementedError
+    return parse_response(text)
 
 
 def run_format_tool_call(text: str, call: ToolCall) -> str:
@@ -226,7 +228,7 @@ def run_format_tool_call(text: str, call: ToolCall) -> str:
       complete call in your own format.
     * ``call`` is not modified.
     """
-    raise NotImplementedError
+    return format_tool_call(text, call)
 
 
 def run_agent_session(
