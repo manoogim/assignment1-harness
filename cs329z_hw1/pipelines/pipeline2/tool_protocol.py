@@ -15,18 +15,14 @@ INSTRUCTIONS = (
 )
 
 KNOWN_KEYS = ['type', 'description']
-def render_param(name: str, param_props: dict, required: list) -> str:
-    #  type can be a list
-    typ = param_props.get("type", "any")
+def render_param(name: str, p: dict, required: list) -> str:
+    typ = p.get("type", "any")
     typ = "|".join(typ) if isinstance(typ, list) else typ
+    line = f"- {name} ({typ}, {'required' if name in required else ''})"
+    if p.get("description"):
+        line += f": {p['description']}"
 
-    line = f'- {name}'
-    if name in required:
-        line += ' (required)'
-    desc = param_props.get('description') or ''
-    line += f": {desc}"
-    
-    extra = {k: v for k, v in param_props.items() if k not in KNOWN_KEYS}
+    extra = {k: v for k, v in p.items() if k not in KNOWN_KEYS}
     if extra:                                      # enum, default, minimum, items, ...
         line += f"  Constraints: {json.dumps(extra)}"
     return line
@@ -76,7 +72,8 @@ def parse_response(text: str) -> ParsedResponse:
         if isinstance(text,str):
             return robust_parse(text)
         else:
-            return ""
+            return robust_parse("")
+        
     except Exception as ex:                        # contract: never raises
         return ParsedResponse(text="", tool_call=None, error=f"Could not parse reply: {ex}")
 

@@ -29,12 +29,6 @@ class ToolRegistry:
     def validate(self, name: str, args: dict) -> ToolResult | None:
         spec = self.tools.get(name) if isinstance(name, str) else None
         # spec is a dict {'properties: dict, 'required': list[str]}
-        # where properties dict is like   
-        # "properties": {    
-            # "productId": {      "description": "The unique identifier for a product",      "type": "integer"    },    
-            # "productName": {      "description": "Name of the product",      "type": "string"    },    
-            # "price": {      "description": "The price of the product",      "type": "number",      "exclusiveMinimum": 0    }  
-            #}
         if spec is None:
             msg = f"Unknown tool {name!r}. Available tools: {', '.join(self.tools)}."
             return ToolResult("unknown_tool", msg)

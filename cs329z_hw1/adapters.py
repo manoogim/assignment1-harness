@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+from cs329z_hw1.pipelines.pipeline2.agent_session import agent_session
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import format_tool_call, parse_response, render_tools
 from cs329z_hw1.pipelines.pipeline2.tool_registry import tool_registry
 from cs329z_hw1.pipelines.pipeline1.email_qa import email_qa
@@ -344,7 +345,7 @@ def run_agent_session(
     * Nothing in a tool result changes the mode, the approval policy or
       the deny rules.
     """
-    raise NotImplementedError
+    return agent_session(lm, tools, config)
 
 
 def run_build_doc_index(docs: list[dict]) -> Any:

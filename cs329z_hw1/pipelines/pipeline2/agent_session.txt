@@ -1,0 +1,195 @@
+from typing import Any, Optional
+
+from cs329z_hw1.cardinal import CARDINAL_TOOLS
+from cs329z_hw1.llm import Message, OutputTruncated
+from cs329z_hw1.pipelines.pipeline2.tool_protocol import parse_response, render_tools
+from cs329z_hw1.pipelines.pipeline2.tool_registry import ToolRegistry
+from cs329z_hw1.tokens import count_message_tokens, count_tokens
+from cs329z_hw1.types import AgentConfig, AgentResult, LMCallable, ParsedResponse, ToolCall, ToolResult, ToolSpec
+
+SYSTEM_PROMPT = """You are an assistant that answers questions and completes tasks. Use the tools described below when they help.
+- Use a tool only when you need one. If you can answer directly, write the answer as plain text with no tool call.
+- Call at most one tool per reply.
+- If you do not know the answer, say so."""
+
+def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig) -> Any:
+    return AgentSession(lm, tools, config)
+
+def build_lm_message(user_input: str, tools_desc: str) -> list[Message]:
+
+    sys_msg = {'role': 'system', 'content': SYSTEM_PROMPT + add_delim(tools_desc)}
+    usr_msg = {'role': 'user', 'content': user_input}
+    return [sys_msg, usr_msg]
+
+def add_delim(s: str) -> str:
+    return '\n' + s if s else ''
+
+def add_user_message(messages: list[Message], user_input: str) -> list[Message]:
+    return messages + [{'role': 'user', 'content': user_input}]
+   
+class AgentSession:
+    def __init__(self, lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig):
+        self.lm = lm      
+        self.registry  = ToolRegistry(tools) if tools is not None else []  # Cardinal toolset TODO 
+        self.config = config
+        self.transcript: list[dict] = []  # list of dicts representing the conversation
+        self.mode = config.mode  # auto or confirm, default to auto
+        self.messages: list[Message] = [
+            {"role": "system", 
+             "content": SYSTEM_PROMPT + "\n\n" + render_tools(self.registry.schemas())}
+        ]  # messages to send to the LM, including system prompt, user input, and assistant output
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+
+    def transcribe_role(self, role: str, content: str):
+        self.transcript.append({"type": role, "content": content})
+        
+    def transcribe_tool_call(self, tool_call: Optional[ToolCall], tool_result: Optional[ToolResult]):
+        if tool_call is not None and tool_result is not None:
+            self.transcript.append({"type": "tool_call", "name": tool_call.name, "args": tool_call.args})
+            self.transcript.append({"type": "tool_result", "name": tool_call.name, "status": tool_result.status, "content": tool_result.content})   
+
+    def turns_exceeded(self) -> bool:
+        return self.turns_used >= self.config.max_turns
+    
+    def tokens_exceeded(self) -> bool:
+        return self.tokens_used > self.config.token_budget
+    
+    def send(self, user_message: str) -> AgentResult:
+        """
+        Implement the logic to handle sending a message to the agent and processing the response, including tool calls and results.
+        """
+        tools_desc = render_tools(self.registry.schemas()) # TODO maybe make this instance variable
+        self.transcribe_role("user", user_message)
+
+        # User message to LM includes the previous reply, tools callsand any error from the last turn or tool call (and tool description in the first run)
+        messages = build_lm_message(user_message, tools_desc) 
+
+        bad_in_a_row, turns_used, tokens_used = 0, 0, 0 
+        while True:
+
+            # if self.turns_exceeded():
+            #     # TODO - maybe we can return the last tool result or reasoning reply in the transcript, but for now we just return a message
+            #     return AgentResult(text="Max turns exceeded.", status="max_turns", transcript=self.transcript)
+            
+            # if self.tokens_exceeded():
+            #     return AgentResult(text="Token budget exceeded.", status="token_budget", transcript=self.transcript)
+
+            reasoning_reply, messages = self.do_reasoning(messages)
+             # This covers: unknown tool, invalid args, OutputTruncated raised by Model, and any other tool error. The transcript will have the details.
+            if reasoning_reply.error: 
+                return AgentResult(text=f"Malformed reply: {reasoning_reply.error}", status="malformed", transcript=self.transcript)
+            
+            if reasoning_reply.tool_call is None:
+                text = reasoning_reply.text if reasoning_reply.text else "No answer provided."
+                return AgentResult(text, status="done", transcript=self.transcript)
+
+            tool_result, messages = self.do_action(messages, reasoning_reply.tool_call)
+            if tool_result.status != "ok":
+                error_count += 1
+                if error_count >= 3:
+                    return AgentResult(text=f"Tool error: {tool_result.content}", status="malformed", transcript=[t for t in self.transcript])  # return a copy of the transcript
+            
+    def do_reasoning(self, messages: list[Message], times=3) -> tuple[ParsedResponse, list[Message]]:
+        # assert times > 0, "attempt times must be positive"
+        # Attempt to get a well-formed reasoning reply from the LM, retrying up to `times` times if malformed.       
+        for _ in range(times):
+            parsed_reply, messages = self.robust_lm_call( messages)  # messages in, string out
+            if not parsed_reply.error:
+                break
+            else:
+                self.transcribe_role("error", parsed_reply.error) 
+                messages += [{'role': 'assistant', 'content': parsed_reply.error}]
+        
+        return parsed_reply, messages # type: ignore
+
+    def robust_lm_call(self, messages):
+        # Call the LM and handle any exceptions, counting turns and tokens.
+        self.turns_used += 1
+        self.tokens_used += count_message_tokens(messages)
+        try:
+            # TODO use PACER and consider other exceptions that may arise from the LM call.
+            raw_reply = self.lm(messages)  # messages in, string out
+            self.tokens_used += count_tokens(raw_reply)
+            self.transcribe_role("assistant", raw_reply)
+
+            new_messages = messages + [{'role': 'assistant', 'content': raw_reply}]
+            reply = parse_response(text=raw_reply) 
+        
+        except OutputTruncated as ex:
+            error=f"LM raised OutputTruncated: {type(ex).__name__}: {ex}"
+            self.transcribe_role("error", error)
+            new_messages = messages + [{'role': 'assistant', 'content': error}]
+            reply = ParsedResponse(text='LM call failed', tool_call=None, error=error)
+      
+        return reply, new_messages
+    
+    
+    def do_action(self, messages: list[Message], tool_call: ToolCall) -> tuple[ToolResult, list[Message]]:
+        tool_result = self.registry.execute(tool_call.name, tool_call.args) # type: ignore
+        # always add the tool result to the messages, even if it is an error, so the LM can see it in the next turn
+        new_messages = messages + [{'role': 'user', 'content': tool_result.content}]
+        self.transcribe_tool_call(tool_call, tool_result)
+        return tool_result, new_messages   
+    
+    """Problems (agent_loop), (terminal), (compaction), (memory),
+    (interactive), (guardrails), and (sim_eval).
+
+    Create one agent session. ``lm`` is the model for the agent's own turns.
+    Every other model call (a compaction summary, the LLM calls inside the
+    email_qa and daily_digest tools) must go to ``config.aux_lm``. The
+    tests always set it. If it is None, use ``lm``.
+
+    ``tools`` is the list of tools the agent may call. ``None`` means the
+    Cardinal toolset (search_emails, read_email, email_qa, daily_digest,
+    search_docs, read_doc, run_terminal, remember, recall, ask_user; see
+    ``cs329z_hw1/cardinal.py``), and creating such a session must not read
+    the email archive. With an explicit list the session has exactly those
+    tools, plus ask_user if ``config.user`` is set, plus remember and recall
+    if ``config.memory_dir`` is set.
+
+    The tests use these members of the returned object:
+
+        session.send(user_message: str) -> AgentResult
+        session.transcript -> list[dict]     # the append-only event log
+        session.set_mode(mode: str) -> None  # "confirm" or "auto"
+
+    A session holds one conversation: each ``send`` continues it. Creating a
+    second session with the same ``config.memory_dir`` starts a new
+    conversation that shares only the persistent memory.
+
+    Rules the tests check, by problem. Token counts use
+    ``cs329z_hw1.tokens``. Transcript events are described in
+    ``cs329z_hw1/types.py``.
+
+    (agent_loop)
+    * ``send`` does not raise for anything the model writes or a tool
+      does. A model call that raises ``OutputTruncated`` counts as a
+      malformed reply: the transcript gets an "error" event with non-empty
+      content and the run continues. Other exceptions raised by ``lm``
+      propagate (an exception inside a tool function is a "tool_error"
+      like any other).
+      ``AgentResult.text`` is never empty, and
+      ``AgentResult.transcript`` is a copy of the transcript at that moment.
+    * Messages sent to ``lm`` use only the roles system, user, assistant.
+      The first message of the first model call names every tool.
+    * Before each model call: if this send has made ``config.max_turns``
+      model calls, stop with status "max_turns"; otherwise, if this send's
+      token total is >= ``config.token_budget``, stop with status
+      "token_budget". The total is the sum over the send's model calls of
+      ``count_message_tokens(messages) + count_tokens(reply)``. A final
+      answer is "done" even if its call crossed the budget, and the tool
+      call of the last allowed turn is executed.
+    * A reply is malformed if ``parse_response`` sets ``error`` or the
+      registry returns "unknown_tool" or "invalid_args" ("tool_error" and
+      "denied" are not malformed). The third malformed reply in a row ends
+      the send with status "malformed". A well-formed reply resets the
+      count. The session stays usable afterwards.
+    * Transcript: a reply that cannot be parsed adds an "assistant" event
+      and an "error" event. Every other reply with a call adds "assistant",
+      "tool_call", "tool_result" (with the ToolResult's status). The content
+      of each "tool_result" and "error" event appears verbatim in a message
+      of the next model call. Events are never changed or removed.
+"""
+
