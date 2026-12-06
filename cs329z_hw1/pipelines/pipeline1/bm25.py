@@ -89,7 +89,7 @@ class BM25Index:
         ranked_scores = heapq.nlargest(top_k, all_scores.items(), key=lambda kv: (kv[1], -kv[0]))
         return ranked_scores
 
-    def search(self, query, top_k):
+    def search(self, query: str, top_k: int):
         tokens = sorted(set(tokenizer.tokenize(query)))
         result = self.term_scores(tokens, top_k)
         return result

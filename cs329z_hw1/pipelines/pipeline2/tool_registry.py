@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from cs329z_hw1.pipelines.pipeline2.tool_protocol import render_tool_params
 from cs329z_hw1.types import ToolResult, ToolSpec
 
 import copy
@@ -37,8 +38,13 @@ class ToolRegistry:
         except Exception as ex:                    # e.g. a malformed schema
             return ToolResult("invalid_args", f"Could not check arguments for {name}: {type(ex).__name__}: {ex}")
         if errors:
-            lines = [e.message for e in errors]
-            return ToolResult("invalid_args", "\n".join(lines))
+            problems = []
+            for e in sorted(errors, key=lambda e: [str(p) for p in e.absolute_path]):   # stable order
+                where = "/".join(str(p) for p in e.absolute_path)
+                problems.append(f"- {where}: {e.message}" if where else f"- {e.message}")
+            reason = f"Invalid arguments for {name}:\n" + "\n".join(problems)
+            reason += "\nValid parameters are:\n" + "\n".join(render_tool_params(spec.parameters))
+            return ToolResult("invalid_args", reason)
         return None
 
     def execute(self, name: str, args: dict) -> ToolResult:

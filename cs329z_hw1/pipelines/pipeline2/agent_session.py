@@ -1,9 +1,8 @@
 from typing import Any, Optional
 
-from cs329z_hw1 import sandbox
-from cs329z_hw1.cardinal import CARDINAL_TOOLS
 from cs329z_hw1.llm import Message, OutputTruncated
 from cs329z_hw1.pipelines.pacer import PACER
+from cs329z_hw1.pipelines.pipeline2.agent_tools import cardinal_tools
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import parse_response, render_tools
 from cs329z_hw1.pipelines.pipeline2.tool_registry import ToolRegistry
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
@@ -19,14 +18,14 @@ You are an assistant that answers questions and completes tasks. Use the tools d
 - If you do not know the answer, say so.
 """
 
-def make_terminal_tool(config: AgentConfig) -> Any:
-    def run_terminal_tool(cmd: str):
-        result = sandbox.run_terminal(cmd, workspace=config.workspace, timeout=config.terminal_timeout)
-        ...
-    return run_terminal_tool
-
 def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig) -> Any:
-    return AgentSession(lm, tools, config)
+    agent_tools = tools or cardinal_tools(lm, config)
+    a = AgentSession(lm, agent_tools, config)
+    # tool_result=a.registry.execute("daily_digest", {"date": "2001-06-22"}) # TODO - this line is for testing only, remove it when the tool is fully implemented
+    # tr = a.registry.execute('search_emails', {'query2': "larchfield audit", 'top_kk': 4})
+    # tr = a.registry.execute('search_emails', {'query': "audit", 'k': 4})
+    tr = a.registry.execute('email_qa', {"question": "Who leads the Basin Analytics move?"})
+    return a
 
 class AgentSession:
     def __init__(self, lm, tools, config):

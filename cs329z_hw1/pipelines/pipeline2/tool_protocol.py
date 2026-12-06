@@ -27,14 +27,17 @@ def render_param(name: str, p: dict, required: list) -> str:
         line += f"  Constraints: {json.dumps(extra)}"
     return line
 
+def render_tool_params(spec_params): 
+    props, required = spec_params.get('properties') or {}, spec_params.get('required') or []  
+    lines = [render_param(param_name, param_props, required) for param_name, param_props in props.items()] or ["(no parameters)"]
+    return lines
+    
 def render_tool(spec: dict):
     name = spec.get('name') or ''
     desc = spec.get('description') or ''
-    params= spec.get('parameters') or {}
-
-    props, required = params.get('properties') or {}, params.get('required') or []
     lines = [f'###{name}', f'{desc}']
-    lines += [render_param(param_name, param_props, required) for param_name, param_props in props.items()] or ["(no parameters)"]
+    params= spec.get('parameters') or {}    
+    lines += render_tool_params(params)
     result = '\n'.join(lines)
     return result
 
