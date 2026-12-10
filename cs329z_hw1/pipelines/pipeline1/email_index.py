@@ -9,40 +9,29 @@ class EmailSearchIndex:
     def __init__(self):
         self._lock = threading.Lock()
         self._archive: list[Email] | None = None
-        self._by_id: dict[str, Email] | None = None
         self._index: BM25Index | None = None
 
-    @property
-    def archive(self) -> list[Email]:
-        if self._archive is None:
-            with self._lock:
-                if self._archive is None:
-                    emails = data.load_emails()
-                    self._by_id = {e["id"]: e for e in emails}
-                    self._archive = emails              # assigned last: readers see a complete state
-        return self._archive
-
-    @property
-    def index(self) -> BM25Index:
-        archive = self.archive                          # make sure archive exists outside the lock, so prevents deadlock 
+    def _ready(self) -> tuple[list[Email], BM25Index]:
         if self._index is None:
             with self._lock:
                 if self._index is None:
-                    self._index = BM25Index([data.email_text(e) for e in archive])
-        return self._index
+                    archive = data.load_emails()
+                    self._archive = archive
+                    self._index = BM25Index([data.email_text(e) for e in archive])   # assigned last
+        return self._archive, self._index                                            # type: ignore[return-value]
 
     def get(self, email_id: str) -> Email | None:
-        self.archive                                    # makes sure _by_id exists
-        return self._by_id.get(email_id) if self._by_id else None
+        emails = (e for e in data.load_emails() if e["id"] == email_id)
+        return next(emails, None)
 
     def search(self, query: str, k: int = 5) -> list[Email]:
-        archive = self.archive
-        search_results = bm25_search(self.index, query, k)
+        archive, index = self._ready()
+        search_results = bm25_search(index, query, k)
         return [archive[i] for i, _ in search_results]
 
     def reset(self) -> None:                            # for tests that patch the loader
         with self._lock:
-            self._archive = self._by_id = self._index = None
+            self._archive = self._index = None
 
 
 EMAIL_INDEX = EmailSearchIndex()
