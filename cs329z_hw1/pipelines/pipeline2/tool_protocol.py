@@ -2,18 +2,47 @@ import json
 
 from cs329z_hw1.types import ParsedResponse, ToolCall
 
-INSTRUCTIONS = (
-    "To use a tool, end your reply with exactly one call:\n"
-    '<tool_call>{"name": "<tool name>", "args": {"<parameter>": <value>}}</tool_call>\n'
-    "Rules:\n"
-    "- args must be valid JSON that follows the tool's parameters: strings in double quotes "
-    "(escape \" as \\\" and newlines as \\n), numbers and true/false unquoted.\n"
-    "- When you need a tool, your reply is the call and nothing else: no introduction, no explanation, nothing after it.\n"
-    "- When you do not need a tool, your reply is the final answer and contains no call.\n"
-    "- After a call, stop. The result arrives in the next message as <tool_result name=\"...\">...</tool_result>. "
-    "Then continue.\n"
-    "- To answer without a tool, write plain text with no call. That ends your turn.\n"
-)
+INSTRUCTIONS = """
+TOOL USAGE
+
+If you need to use a tool, your entire response must be exactly one tool call:
+
+<tool_call>
+{
+  "name": "<tool name>",
+  "args": {
+    "<parameter>": <value>
+  }
+}
+</tool_call>
+
+Rules:
+
+1. The "args" field must contain valid JSON.
+   - Strings must use double quotes.
+   - Numbers must not be quoted.
+   - Booleans must be true or false (without quotes).
+   - Escape quotes inside strings as \".
+   - Escape newlines inside strings as \n.
+
+2. Make exactly one tool call and stop.
+   Do not write any explanation, commentary, or text before or after the call.
+
+3. Never generate a <tool_result> yourself.
+   Do not guess what a tool would return.
+
+4. After a tool call is sent, the system will execute it and return the actual result in the next message, in this form:
+
+   <tool_result name="...">
+   ...
+   </tool_result>
+
+   Only after seeing that result should you decide what to do next.
+
+5. If no tool is needed, simply write the final answer as plain text.
+   Do not produce a tool call.
+   That ends your turn.
+"""
 
 KNOWN_KEYS = ['type', 'description']
 def render_param(name: str, p: dict, required: list) -> str:
@@ -88,7 +117,9 @@ def robust_parse(t: str) -> ParsedResponse:
     if n == 0:
         return ParsedResponse(t.strip(), None, None)
     if n > 1:
-        return ParsedResponse(t.strip(), None, f"Found {n} tool calls. Write at most one per reply.")
+        # return ParsedResponse(t.strip(), None, f"Found {n} tool calls. Write at most one per reply.")
+        msg = f"Found {n} tool calls in one reply. None of them were run, and any <tool_result> text in your reply was not real. Write exactly one call and stop; the real result arrives in the next message."
+        return ParsedResponse(t.strip(), None, msg)
     
     start = t.index(OPEN)
     body = start + len(OPEN)
