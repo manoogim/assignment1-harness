@@ -29,6 +29,7 @@ def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: Agent
     # tr = a.registry.execute('search_emails', {'query': "audit", 'k': 4})
     # tr = a.registry.execute('email_qa', {"question": "Who leads the Basin Analytics move?"})
     # tr = a.registry.execute('search_docs', {'query': '', 'k': 4})
+    # tr = a.registry.execute('run_terminal', {'cmd': 'ls'})
     return a
 
 class AgentSession:
