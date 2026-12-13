@@ -180,7 +180,7 @@ def daily_digest(emails: list[Email], lm: LMCallable) :
     
     # old_user_messages = [{'role': 'user', 'content': t.render_thread()} for t in all_email_threads]
     aug = augment_user_prompt(n_urgent, n_normal)
-    print(aug)
+    # print(aug)
 
     if len(all_email_threads) > 0:
         usr_msg = {"role": "user", "content": aug + "\n\n" +

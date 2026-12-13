@@ -11,16 +11,11 @@ def clip(text: str, max_tokens: int) -> tuple[str, int]:
     so the model can then look up the rest in the saved full-output file with grep or sed.
     """
     max_tokens = max(1, max_tokens)
-    if len(text) <= max_tokens or count_tokens(text) <= max_tokens:
+    if count_tokens(text) <= max_tokens:
         return text, 0
-    
-    def non_splitlines(text: str) -> list[str]:
-        """Lines as wc -l and sed number them: split on \\n only (str.splitlines also splits on \\x0c, \\u2028, ...)."""
-        parts = text.split("\n")
-        return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
     lines = non_splitlines(text)
-    budget = max_tokens * CHARS_PER_TOKEN                          # characters; will be shrunk until the result fits
+    budget = max_tokens * CHARS_PER_TOKEN             # characters; will be shrunk until the result fits
     while True:
         head, tail = figure_head_tail(lines, budget)
 
@@ -43,6 +38,11 @@ def clip(text: str, max_tokens: int) -> tuple[str, int]:
         else:
             return shown, omitted_count
 
+def non_splitlines(text: str) -> list[str]:
+    """Lines as wc -l and sed number them: split on \\n only (str.splitlines also splits on \\x0c, \\u2028, ...)."""
+    parts = text.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+    
 def figure_head_tail(lines, budget):
     head = tail = size = 0
     while head + tail < len(lines):              # take lines from both ends, alternately
@@ -57,27 +57,28 @@ def figure_head_tail(lines, budget):
 
 def describe_out(stdout:str, stdout_tokens, workspace, file_numbers) -> tuple[str, bool]:
     clipped_out, cut_count = clip(stdout, stdout_tokens)
-    if not cut_count:
+    if clipped_out == stdout:
         return f'stdout:\n{clipped_out}', True
     
     note, ok_flag = handle_large_content(stdout, 'stdout', workspace, file_numbers)
-    return note, ok_flag
+    return f'stdout:\n{clipped_out}\n{note}', ok_flag
 
 def describe_err(stderr:str, stderr_tokens, workspace, file_numbers):
     clipped_err, cut_count = clip(stderr, stderr_tokens)
     note = f'std_err:\n{clipped_err}'
-    if  cut_count:
+    if  clipped_err != stderr:
         more_note, _ = handle_large_content(stderr, 'stderr',  workspace, file_numbers)
         note = f'note\n{more_note}'
     return note
 
 def handle_large_content (large_content: str, kind: str, workspace, file_numbers) -> tuple[str, bool]:
     try:
+        total = len(non_splitlines(large_content))
         name = f"{kind}_{next(file_numbers)}.txt"
         ws = sandbox.make_workspace(workspace) if workspace is not None else sandbox.default_workspace()
         f = Path(ws) / name
         f.write_text(large_content, encoding="utf-8")
-        note = (f"\n[{kind} is too long to show; the full output is saved as {name} in the working directory. "
+        note = (f"\n[Result has total {total:,} lines ({len(large_content):,} characters). Only the first and last lines are shown. The full output is saved as {name} in the working directory. "
                     f"Search it with grep, or read part of it with sed -n 'START,ENDp' {name}.]")
         ok_flag = True
 

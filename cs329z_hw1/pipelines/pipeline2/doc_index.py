@@ -106,7 +106,6 @@ class DocIndex:
 # snippet must share 4 consecutive tokens with its document (SNIPPET_SHARED_RUN = 4, compared by tokenize) and must stay within 150 tokens (count_tokens).
 def snippet_for(lines: list[str], n: int, min_tokens: int = 12, max_tokens: int = 140) -> str:
     num_lines = len(lines)
-    # lo, hi = table_bounds()
     lo = hi = n - 1     # 0-based window of lines around the match
     def text() -> str:
         return "\n".join(l.strip() for l in lines[lo:hi + 1] if l.strip())
@@ -128,12 +127,6 @@ def snippet_for(lines: list[str], n: int, min_tokens: int = 12, max_tokens: int 
             hi, lo = (hi - 1, lo) if moved == "hi" else (hi, lo + 1)
             break
     return text()
-
-def table_bounds(lines: list[str], i: int) -> tuple[int, int]:      # i is 0-based
-    lo = hi = i
-    while lo > 0 and lines[lo - 1].lstrip().startswith("|"): lo -= 1
-    while hi + 1 < len(lines) and lines[hi + 1].lstrip().startswith("|"): hi += 1
-    return lo, hi
 
 class DocStore:
     def __init__(self):

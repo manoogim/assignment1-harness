@@ -13,7 +13,7 @@ QUESTIONS = [
     "My laptop was stolen. What phone extension do I call to report it?",
     "How much can I spend per year on conferences and online courses for my own development"
 ]
-lm = LM(tag="probe2")
+lm = LM(cache=False,tag="probe2")
 called = 0
 for q in QUESTIONS:
     r = adapters.run_agent_session(lm, None, AgentConfig(max_turns=1, aux_lm=lm, mode="auto")).send(q)

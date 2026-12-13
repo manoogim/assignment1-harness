@@ -3,52 +3,32 @@ import json
 from cs329z_hw1.types import ParsedResponse, ToolCall
 
 INSTRUCTIONS = """
-TOOL USAGE
+TOOL USE
 
-If you need to use a tool, your entire response must be exactly one tool call:
+Reply with exactly one <tool_call> block and nothing else in this format:
+<tool_call>{"name": "<tool>", "args": {"<param>": <value>}}</tool_call>
+args is a JSON object matching the tool's parameters.
 
-<tool_call>
-{
-  "name": "<tool name>",
-  "args": {
-    "<parameter>": <value>
-  }
-}
-</tool_call>
+Tool results arrive in the next user message as <tool_result name="...">...</tool_result>. 
+Only the system writes those.
+
+When you don't need a tool, reply with plain text and no <tool_call>. That ends your turn.
 
 Rules:
-
-1. The "args" field must contain valid JSON.
+   - The "args" field must contain valid JSON.
    - Strings must use double quotes.
    - Numbers must not be quoted.
    - Booleans must be true or false (without quotes).
-   - Escape quotes inside strings as \".
-   - Escape newlines inside strings as \n.
+   - Escape quotes inside strings as \\".
+   - Escape newlines inside strings as \\n.
 
-2. Make exactly one tool call and stop.
-   Do not write any explanation, commentary, or text before or after the call.
-
-3. Never generate a <tool_result> yourself.
-   Do not guess what a tool would return.
-
-4. After a tool call is sent, the system will execute it and return the actual result in the next message, in this form:
-
-   <tool_result name="...">
-   ...
-   </tool_result>
-
-   Only after seeing that result should you decide what to do next.
-
-5. If no tool is needed, simply write the final answer as plain text.
-   Do not produce a tool call.
-   That ends your turn.
 """
 
 KNOWN_KEYS = ['type', 'description']
 def render_param(name: str, p: dict, required: list) -> str:
     typ = p.get("type", "any")
     typ = "|".join(typ) if isinstance(typ, list) else typ
-    line = f"- {name} ({typ}, {'required' if name in required else ''})"
+    line = f"- {name} ({typ}, {'required' if name in required else 'optional'})"
     if p.get("description"):
         line += f": {p['description']}"
 
@@ -65,10 +45,10 @@ def render_tool_params(spec_params):
 def render_tool(spec: dict):
     name = spec.get('name') or ''
     desc = spec.get('description') or ''
-    lines = [f'###{name}', f'{desc}']
+    lines = [f'### {name}', f'{desc}']
     params= spec.get('parameters') or {}    
     lines += render_tool_params(params)
-    result = '\n'.join(lines)
+    result = '\n\n'.join(lines)
     return result
 
 def render_tools(schemas: list[dict]) -> str:
