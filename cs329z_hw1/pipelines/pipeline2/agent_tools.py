@@ -116,7 +116,9 @@ Policies may be superseded by later announcements — prefer the newest effectiv
 """
     def format_search(results: list[dict]) -> str:
         if not results:
-            return "No matches. The search matches single words, so try different or fewer keywords."
+            response = ("No matches. The search matches single words, so rephrase using words likely to appear in a policy or handbook "
+            "(e.g. 'stolen laptop', 'professional development budget', 'equipment loss reporting').")
+            return response
         blocks = []
         for r in results:
             when = f' | effective {r["effective_date"]}' if r.get("effective_date") else ""
@@ -136,7 +138,8 @@ Read a window of a document from start_line.
 Returns text plus end_line and total_lines; continue with start_line=end_line+1.
 """
     def format_window(w: dict) -> str:
-        more = (f'Continue with start_line={w["end_line"] + 1}.' if w["end_line"] < w["total_lines"] else "End of document.")
+        # more = (f'Continue with start_line={w["end_line"] + 1}.' if w["end_line"] < w["total_lines"] else "End of document.")
+        more = (f'The document continues to line {w["total_lines"]}. If the answer may be further in, call read_doc again with start_line={w["end_line"] + 1}.')
         return f'{w["doc_id"]}, lines {w["start_line"]}-{w["end_line"]} of {w["total_lines"]}:\n{w["text"]}\n\n{more}'
     
     def read_doc_tool(doc_id, start_line = 1) -> str :
