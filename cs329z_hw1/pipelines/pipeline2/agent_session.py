@@ -1,6 +1,7 @@
+from pathlib import Path
 from typing import Any, Optional
 
-from cs329z_hw1.llm import Message, OutputTruncated
+from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.pipelines.pacer import PACER
 from cs329z_hw1.pipelines.pipeline2.agent_tools import cardinal_tools
 from cs329z_hw1.pipelines.pipeline2.as_multi_html import save_html_logs
@@ -8,7 +9,7 @@ from cs329z_hw1.pipelines.pipeline2.compaction import Entry, EntryKind, compact,
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import parse_response, render_tools
 from cs329z_hw1.pipelines.pipeline2.tool_registry import ToolRegistry
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
-from cs329z_hw1.types import AgentConfig, AgentResult, LMCallable, ParsedResponse, StopReason, ToolCall, ToolResult, ToolSpec
+from cs329z_hw1.types import AgentConfig, AgentResult, LMCallable, ParsedResponse, StopReason, ToolSpec
 
 import copy
 
@@ -60,8 +61,10 @@ class AgentSession:
         self.mode = mode
 
     def write_logs(self):
-        save_html_logs(self.messages, f'livelogs/mm{self.suffix}.html', f'Messages {self.suffix}')
-        save_html_logs(self.transcript, f'livelogs/tt{self.suffix}.html', f'Transcript {self.suffix}')
+        folder = Path('livelogs')
+        folder.mkdir(exist_ok=True)
+        save_html_logs(self.messages, f'{folder}/mm{self.suffix}.html', f'Messages {self.suffix}')
+        save_html_logs(self.transcript, f'{folder}/tt{self.suffix}.html', f'Transcript {self.suffix}')
 
     def make_result(self, text: str, status: StopReason) -> AgentResult:
         self.write_logs()
@@ -69,7 +72,7 @@ class AgentSession:
 
     def add_message(self, kind, content):               # "user" or "assistant"
         self.transcript.append({"type": kind, "content": content})
-        self.entries.append(Entry(kind, {"role": kind, "content": content}))
+        self.entries.append(Entry(kind, {"role": str(kind), "content": content}))
         if kind == "user":
             self.memory["users"].append(content)
 
@@ -103,20 +106,19 @@ class AgentSession:
 
     def maybe_compact(self):
         if is_compact_needed(self.entries, self.config.context_budget):
-            report_func=lambda msg: self.transcript.append({"type": "compaction_error", "content": msg})
+            # this func adds error or warning to the transcript
+            report_func=lambda level, msg: self.transcript.append({"type": f"compaction_{level}","content": msg})
             new = compact(self.aux_lm, self.entries, self.config.context_budget, self.memory, report_func)
-            if new is not self.entries:
+            if new != self.entries:
                 self.transcript.append({"type": "compaction", "content": f"context compacted: {len(self.entries)} -> {len(new)} messages"})
                 self.entries = new
                 self.write_logs()
 
     def send(self, user_message: str) -> AgentResult:
-        self.add_message("user", user_message)
+        self.add_message(EntryKind.USER, user_message)
         turns, used, bad_in_loop = 0, 0, 0   # init per conversation
 
         while True:
-
-            self.maybe_compact()
 
             if turns >= self.config.max_turns:
                 return self.make_result("Stopped: this request used all of its allowed model calls.", "max_turns")
@@ -124,15 +126,16 @@ class AgentSession:
             if used >= self.config.token_budget:
                 return self.make_result("Stopped: this request used its token budget.", "token_budget")
 
+            self.maybe_compact()
+
             turns += 1
             used += count_message_tokens(self.messages)
             malformed = False
 
             try:
-                # maybe_compact(self.aux_lm, self.messages, self.transcript, KEEP_RECENT, self.config.context_budget)
                 raw = PACER.call_model(self.lm, self.messages)
                 used += count_tokens(raw)
-                self.add_message("assistant", raw)
+                self.add_message(EntryKind.ASSISTANT, raw)
 
                 parsed = parse_response(raw)
                 if parsed.tool_call is not None or parsed.error is not None:

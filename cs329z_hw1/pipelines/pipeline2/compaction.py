@@ -7,33 +7,22 @@ from cs329z_hw1.pipelines.pipeline2.terminal import clip
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
 from cs329z_hw1.types import Message
 
-NOTES_PROMPT = """\
-You are compacting a conversation between a user and an AI assistant so the \
-assistant can continue working with less context. You are writing a briefing \
-for the assistant itself, not a summary for a human reader.
+NOTES_PROMPT = """You keep working notes for an AI assistant whose conversation is being shortened.
+You get EXISTING NOTES (possibly empty) and a NEW EXCERPT that is about to be removed from the conversation.
+Return the updated notes: keep what still matters from the existing notes and add what matters from the excerpt.
+The user's own messages are kept separately, so do not repeat them.
 
-Return a briefing with exactly these four sections, in this order:
+Use these sections:
 
-REQUEST: The user's original request in one sentence. Keep the original wording for proper nouns, numbers, and dates.
+WORK DONE: every tool the assistant called, in order: the tool, its key arguments (query, doc_id, email_id, command) 
+and what came back (the count, the top hit, the fact found, any file the output was saved to).
 
-CONSTRAINTS: Every constraint the user has stated — date ranges, exclusions, \
-format requirements, scope, persona facts, version requirements, or anything \
-else that limits what a valid answer can be. Quote the user's words where the \
-exact phrasing matters. Write "none" if the user stated no constraints.
+STATE: what the assistant knows now, any answer already found, and what is still missing.
 
-WORK DONE: A short list of every tool the assistant called, in order. For each: \
-the tool name, the key arguments (query string, doc_id, email_id, command), and \
-what came back — the count, the top hit, the fact found. Use your own words for \
-what came back.
+NAMES: every email id, doc id, file name, person, date, project and other identifier it may need again.
 
-STATE: What the assistant knows now and what it still needs. If it has found the \
-answer, state the answer. If it is partway through, state what is missing.
+Keep it under 200 words. Output only the notes."""
 
-NAMES: A plain list of every email id, doc id, person name, date, project name, \
-and other identifier the assistant has seen and may need to reuse.
-
-Aim for 100-200 words total.
-"""
 class EntryKind(StrEnum):
     SYSTEM = "system"
     USER = "user"
@@ -42,9 +31,14 @@ class EntryKind(StrEnum):
     FEEDBACK = "feedback"   # error feedback
     BRIEFING = "briefing"
 
+
 class Entry(NamedTuple):
     kind: EntryKind
     msg: Message
+
+    def keep_me(self):
+        answer = self.kind in (EntryKind.USER, EntryKind.BRIEFING)
+        return answer
     
 def shorten(text: str, limit: int) -> str:
     shown, _, _ = clip(text, limit)
@@ -98,15 +92,14 @@ def is_compact_needed(entries: list[Entry], budget: int, high = 0.85):
     answer = size(entries) > high * budget
     return answer
 
-def tier_1_clip(entries: list[Entry], cur_usr_msg, start):
+def tier_1_clip(entries: list[Entry], start):
     """
     Prior to 'start' shorten all entries other than system, user, and briefing (system is at 0)
     """
     old = []                                         
     for i in range(1, start):
         e = entries[i]
-        keep = (i == cur_usr_msg )or (e.kind in ("user", "briefing"))
-        if keep:
+        if e.keep_me():
             item = e.msg
         else:
             item = {
@@ -120,25 +113,28 @@ def tier_1_clip(entries: list[Entry], cur_usr_msg, start):
     return candidate
 
 
-def tier_2_summarize(aux_lm, work, entries: list[Entry], cur_usr_msg, start ):
+def tier_2_summarize(aux_lm, work, prior_entries: list[Entry] ):
     """
     Take all entries up to 'start' except current and 0th (which is the system prompt), skipping 'user' and 'briefing
     """
-    gone = [e for i, e in enumerate(entries[:start]) if (0 < i) and (i != cur_usr_msg) and (e.kind not in ("user", "briefing"))]
-    excerpt = render(gone)
-    content = f"EXISTING NOTES:\n{work or '(none)'}\n\nNEW EXCERPT:\n{excerpt}"
-    msgs = [
-            {"role": "system", "content": NOTES_PROMPT},
-            {"role": "user", "content": content}
-            ]
-    answer = PACER.call_model(aux_lm, msgs).strip()
+    gone = [e for i, e in enumerate(prior_entries) if (0 < i) and (not e.keep_me)]
+    if gone:
+        excerpt = render(gone)
+        content = f"EXISTING NOTES:\n{work or '(none)'}\n\nNEW EXCERPT:\n{excerpt}"
+        msgs = [
+                {"role": "system", "content": NOTES_PROMPT},
+                {"role": "user", "content": content}
+                ]
+        answer = PACER.call_model(aux_lm, msgs).strip()
+    else:
+        answer = ''
     return answer
 
-def tier_3_force_fit(entries: list[Entry], budget, report_del_warn=lambda message: None):
+def tier_3_force_fit(entries: list[Entry], budget, report_del_warn=lambda level, message: None):
     """Last resort, no model: halve the largest message that is not pinned until the call fits."""
     entries = list(entries)
     # pinned are 1st, last and any user msg
-    pinned = lambda i: (i == 0) or (i == len(entries) - 1) or (entries[i].kind == EntryKind.USER)
+    pinned = lambda i: (i == 0) or (i == len(entries) - 1) or (entries[i].keep_me())
     by_size = lambda i: count_tokens(entries[i].msg["content"])
 
     while size(entries) > budget:
@@ -155,14 +151,15 @@ def tier_3_force_fit(entries: list[Entry], budget, report_del_warn=lambda messag
         if n <= 30:
             oldest = min(candidates) # drop the oldest, the notes cover older work            
             oldest_msg = entries[oldest].msg
-            report_del_warn(f'Compaction deleted short message **{oldest_msg["role"]}:{oldest_msg["content"]}**') 
+            warning = f'Compaction deleted short message {oldest_msg["role"]}:{oldest_msg["content"]}'
+            report_del_warn('warning', warning) 
             del entries[oldest]
         else:
             entries[idx] = Entry(kind, {"role": m["role"], "content": shorten(m["content"], n // 2)})
     return entries
 
 
-def compact(aux_lm, entries: list[Entry], budget, memory, report_error=lambda message: None, low=0.6, window_frac=0.35):
+def compact(aux_lm, entries: list[Entry], budget, memory, report_error=lambda level, message: None, low=0.6, window_frac=0.35):
     """
     entries: [(kind, message)]
     memory: {"users": [every real user message, oldest first, the current one last], "work": notes}."""
@@ -172,25 +169,29 @@ def compact(aux_lm, entries: list[Entry], budget, memory, report_error=lambda me
     window = entries[start:]
 
     # tier 1, try clipping, no model
-    candidate = tier_1_clip(entries, cur_usr_msg, start) + window
+    candidate = tier_1_clip(entries, start) + window
     if size(candidate) <= low * budget:
         return candidate
     
     # tier 2, aux model
     try:                                              
-        # update the work summary only if summarize() produced non-empty summary
-        new_summary = tier_2_summarize(aux_lm, memory["work"],entries, cur_usr_msg, start)
+        # update the work summary only if summarizitaion produced non-empty summary
+        new_summary = tier_2_summarize(aux_lm, memory["work"], entries[:start])
         if new_summary:
             memory["work"] = new_summary 
     except BudgetExceeded:
         raise
     except Exception as ex:
-        report_error(f"notes not updated, {type(ex).__name__}: {str(ex)[:200]}")                                          
+        error = f"notes not updated, {type(ex).__name__}: {str(ex)[:200]}"
+        report_error('error', error)                                          
     
     # keep the old notes; tier 3 still could makes it fit
     briefing_entry = Entry(EntryKind.BRIEFING, {"role": "user", "content": make_briefing(memory["users"][:-1], memory["work"], budget)})
     pinned_current = [entries[cur_usr_msg]] if cur_usr_msg < start else []
-    ff_entries = [entries[0], briefing_entry] + pinned_current + window
-    ff = tier_3_force_fit(ff_entries, budget, report_error) 
+    summarized = [entries[0], briefing_entry] + pinned_current + window
+
+    if size(summarized) < size(candidate):
+        candidate = summarized
+    ff = tier_3_force_fit(candidate, budget, report_error) 
     return ff    
 
