@@ -48,6 +48,18 @@ Size of stdout is chosen as 1500 as a fraction of the model's context, to accomm
 Constraint to one fifth of the configured context budget is forward looking when context budget is smaller.
 Size of stderr is chosen to be 1/3 of stdout, b/c it is typically stack traces and brief diagnostics.
 
-### 6 Your compaction policy (Problem 11 (compaction)): how does it work? What goes first, and what do you never let go of?
+### Q6 Your compaction policy (Problem 11 (compaction)): how does it work? What goes first, and what do you never let go of?
+
+*Invariants:*
+- For every model call: `count_message_tokens(messages) <= config.context_budget`
+- Current user message is always included
+- Transcript is never compacted - only messages
+
+*When and what to compact?*
+- Trigger compaction when the next call is close to budget within 85%
+- Tier 1: truncate non-user messages by clipping the middle (60 tokens each); so assistant messages and tools go away first; if this brings us within 75% of the budget, we use it and do not go to tier 2.
+- Tier 2: call aux lm to replace user messages with their summary. Prompt instructs to preserve things that must never be compacted away (i.e. 'every email id, doc id, file name, person, date, project and other identifier')
+- Tier 3: If tier-2 didn't bring it within budget, last resort is to further shrink all non-user messages by clipping them to half of their size, until the budget fits.
+Ifn the worst case, it will delete old, small messages
 
 
