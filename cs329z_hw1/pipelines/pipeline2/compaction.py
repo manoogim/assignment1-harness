@@ -1,6 +1,10 @@
+from enum import StrEnum
+from typing import NamedTuple
+
 from cs329z_hw1.llm import BudgetExceeded
-from cs329z_hw1.pipelines.pipeline2.compact_aux import Entry, EntryKind, Memory, shorten, tier_2_summarize
+from cs329z_hw1.pipelines.pipeline2.compact_aux import Memory, shorten, tier_2_summarize
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
+from cs329z_hw1.types import Message
 
 TRIGGER_FRACTION = 0.95          # compaction runs when the context is larger than this
 TIER1_TARGET_FRACTION = 0.75     # tier 1 (clipping, no model) is accepted if it reaches this size or less
@@ -10,6 +14,23 @@ WINDOW_FRACTION = 0.35           # the recent messages kept word for word may ta
 OLD_ENTRY_TOKENS = 60            # tier 1: an old result or reply is clipped to this size
 TINY_MESSAGE_TOKENS = 30         # tier 3: at or below this, halving does not help, so the message is deleted
 
+class EntryKind(StrEnum):
+    SYSTEM = "system"
+    USER = "user"
+    ASSISTANT = "assistant"
+    RESULT = "result"           # tool result
+    FEEDBACK = "feedback"   # error feedback
+    BRIEFING = "briefing"
+
+
+class Entry(NamedTuple):
+    kind: EntryKind
+    msg: Message
+
+    def keep_me(self):
+        answer = self.kind in (EntryKind.USER, EntryKind.BRIEFING)
+        return answer
+    
 def size(entries: list[Entry]) -> int:
     return count_message_tokens([e.msg for e in entries])
 
@@ -102,10 +123,11 @@ def compact(aux_lm, entries: list[Entry], budget, memory: Memory, report_error=l
     # tier 2, aux model
     try:                                              
         # update the work summary only if summarizitaion produced non-empty summary
-        new_summary, briefing_entry = tier_2_summarize(aux_lm, memory, entries[:start], budget)
+        new_summary, brief = tier_2_summarize(aux_lm, memory, entries[:start], budget)
         if new_summary:
             memory["work"] = new_summary
             pinned_current = [entries[cur_usr_msg]] if cur_usr_msg < start else []
+            briefing_entry = Entry(EntryKind.BRIEFING, {"role": "user", "content": brief})
             summarized = [entries[0], briefing_entry] + pinned_current + window 
         else:
             summarized = candidate

@@ -1,11 +1,9 @@
 
-from enum import StrEnum
-from typing import NamedTuple, TypedDict
+from typing import TypedDict
 
 from cs329z_hw1.pipelines.pacer import PACER
 from cs329z_hw1.pipelines.pipeline2.terminal import clip
 from cs329z_hw1.tokens import count_tokens
-from cs329z_hw1.types import Message
 
 BRIEFING_FRACTION = 0.35         # the user's earlier words in the briefing may take up to this much
 EXCERPT_ENTRY_TOKENS = 150       # tier 2: each message shown to the notes model is clipped to this size
@@ -31,23 +29,6 @@ STATE: what the assistant knows now, any answer already found, and what is still
 NAMES: every email id, doc id, file name, person, date, project and other identifier it may need again.
 
 Aim for {NOTES_MIN_WORDS}-{NOTES_MAX_WORDS} words total."""
-
-class EntryKind(StrEnum):
-    SYSTEM = "system"
-    USER = "user"
-    ASSISTANT = "assistant"
-    RESULT = "result"           # tool result
-    FEEDBACK = "feedback"   # error feedback
-    BRIEFING = "briefing"
-
-
-class Entry(NamedTuple):
-    kind: EntryKind
-    msg: Message
-
-    def keep_me(self):
-        answer = self.kind in (EntryKind.USER, EntryKind.BRIEFING)
-        return answer
  
 class Memory(TypedDict):
     users: list[str]
@@ -61,7 +42,7 @@ def shorten(text: str, limit: int) -> str:
 
 
 
-def render(entries: list[Entry], limit=EXCERPT_ENTRY_TOKENS) -> str:
+def render(entries: list, limit=EXCERPT_ENTRY_TOKENS) -> str:
     text = "\n".join(f"[{e.kind}] {shorten(e.msg['content'], limit)}" for e in entries)
     return shorten(text, EXCERPT_TOTAL_TOKENS)
 
@@ -76,7 +57,7 @@ def make_briefing(users: list, work: str, budget: int) -> str:
             break
     return text
 
-def tier_2_summarize(aux_lm, memory: Memory, prior_entries: list[Entry], budget: int ):
+def tier_2_summarize(aux_lm, memory: Memory, prior_entries: list, budget: int ):
     """
     Take all entries up to 'start' except current and 0th (which is the system prompt), skipping 'user' and 'briefing
     """
@@ -90,8 +71,7 @@ def tier_2_summarize(aux_lm, memory: Memory, prior_entries: list[Entry], budget:
                 ]
         answer = PACER.call_model(aux_lm, msgs).strip()
         brief = make_briefing(memory["users"][:-1], memory["work"], budget)
-        briefing_entry = Entry(EntryKind.BRIEFING, {"role": "user", "content": brief})
     else:
         answer = ''
-        briefing_entry = ()
-    return answer, briefing_entry
+        brief = ''
+    return answer, brief

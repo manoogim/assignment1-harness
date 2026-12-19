@@ -5,7 +5,8 @@ from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.pipelines.pacer import PACER
 from cs329z_hw1.pipelines.pipeline2.agent_tools import cardinal_tools
 from cs329z_hw1.pipelines.pipeline2.as_multi_html import save_html_logs
-from cs329z_hw1.pipelines.pipeline2.compaction import Entry, EntryKind, compact, is_compact_needed, shorten
+from cs329z_hw1.pipelines.pipeline2.compact_aux import Memory, shorten
+from cs329z_hw1.pipelines.pipeline2.compaction import compact, is_compact_needed, Entry, EntryKind
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import parse_response, render_tools
 from cs329z_hw1.pipelines.pipeline2.tool_registry import ToolRegistry
 from cs329z_hw1.tokens import count_message_tokens, count_tokens
@@ -32,6 +33,9 @@ def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: Agent
     a = AgentSession(lm, agent_tools, config, id)
     return a
 
+RESULT_CAP_FRACTION = 0.25       # one tool result may take up to this much (see result_cap)
+RESULT_CAP_MAX_TOKENS = 2000     # ... and never more than this, however large the budget
+
 class AgentSession:
     def __init__(self, lm, tools, config: AgentConfig, id: str ='zz'):
         self.suffix = f'_{id}'
@@ -48,10 +52,10 @@ class AgentSession:
         self.entries =  [Entry(EntryKind.SYSTEM, sysmsg)] 
 
         # compaction state that outlives every single message, holding every user message verbatim; plus the rolling notes about the work that has been dropped from context
-        self.memory = {"users": [], "work": ""}
+        self.memory = Memory(users=[],work='')
 
         # max tokens to be shown to the model
-        self.result_cap = min(2000, config.context_budget // 4)
+        self.result_cap = min(RESULT_CAP_MAX_TOKENS, int(config.context_budget * RESULT_CAP_FRACTION))
 
     @property
     def messages(self):
