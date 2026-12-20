@@ -3,7 +3,8 @@ from typing import Any, Optional
 
 from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.pipelines.pacer import PACER
-from cs329z_hw1.pipelines.pipeline2.agent_tools import cardinal_tools
+from cs329z_hw1.pipelines.pipeline2.agent_memory import  load_facts, memory_block
+from cs329z_hw1.pipelines.pipeline2.agent_tools import cardinal_tools, make_recall_tool, make_remember_tool
 from cs329z_hw1.pipelines.pipeline2.as_multi_html import save_html_logs
 from cs329z_hw1.pipelines.pipeline2.compact_aux import Memory, shorten
 from cs329z_hw1.pipelines.pipeline2.compaction import compact, is_compact_needed, Entry, EntryKind
@@ -30,6 +31,13 @@ Safety:
 
 def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig, id: str = 'zzz') -> Any:
     agent_tools = tools if tools is not None else cardinal_tools(lm, config)
+    if config.memory_dir and tools:
+        names = [t.name for t in( tools) ]
+        if not 'remember' in names:
+            agent_tools.append(make_remember_tool(config))
+
+        if not 'recall' in names:
+            agent_tools.append(make_recall_tool(config))
     a = AgentSession(lm, agent_tools, config, id)
     return a
 
@@ -48,8 +56,8 @@ class AgentSession:
         self.transcript: list[dict] = []
 
         # working context for compaction: (kind, Message) where kind tells apart system prompt (system),  message (user or assistant), tool result (tool) and error feedback (feedback)
-        sysmsg = {"role": "system", "content": SYSTEM_PROMPT + "\n\n" + render_tools(self.registry.schemas())}
-        self.entries =  [Entry(EntryKind.SYSTEM, sysmsg)] 
+        self.sysmsg_content = SYSTEM_PROMPT + "\n\n" + render_tools(self.registry.schemas())
+        self.entries =  [Entry(EntryKind.SYSTEM, {"role": "system", "content": self.sysmsg_content})] 
 
         # compaction state that outlives every single message, holding every user message verbatim; plus the rolling notes about the work that has been dropped from context
         self.memory = Memory(users=[],work='')
@@ -118,6 +126,13 @@ class AgentSession:
                 self.entries = new
                 self.write_logs()
 
+    def maybe_memory(self, user_message):
+        if self.config.memory_dir:
+            facts = load_facts(self.config.memory_dir)
+            if facts:
+                mem_block = memory_block(facts, user_message, self.config.context_budget)
+                self.entries[0].msg['content'] = f'{self.sysmsg_content}\n\n{mem_block}'
+
     def send(self, user_message: str) -> AgentResult:
         self.add_message(EntryKind.USER, user_message)
         turns, used, bad_in_loop = 0, 0, 0   # init per conversation
@@ -129,6 +144,8 @@ class AgentSession:
 
             if used >= self.config.token_budget:
                 return self.make_result("Stopped: this request used its token budget.", "token_budget")
+
+            self.maybe_memory(user_message)
 
             self.maybe_compact()
 

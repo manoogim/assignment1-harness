@@ -6,6 +6,7 @@ from cs329z_hw1.pipelines.pipeline1.email_digest import daily_digest
 from cs329z_hw1.pipelines.pipeline1.email_priority import keep_ends
 from cs329z_hw1.pipelines.pipeline1.email_qa import email_qa
 from cs329z_hw1.pipelines.pipeline1.email_index import EMAIL_INDEX
+from cs329z_hw1.pipelines.pipeline2.agent_memory import recall_tool, remember_tool
 from cs329z_hw1.pipelines.pipeline2.doc_index import DocStore
 from cs329z_hw1.pipelines.pipeline2.terminal import describe_err, describe_out
 from cs329z_hw1.types import AgentConfig, Email, ToolSpec
@@ -158,7 +159,7 @@ Nonzero exit, rejection, or timeout is reported as an error — retry with a dif
 """
     file_numbers = itertools.count(1)
 
-    def run_terminal_tool(cmd: str) -> str:
+    def run_terminal_tool(cmd: str) :
         tr = sandbox.run_terminal(cmd, workspace=config.workspace, timeout=config.terminal_timeout)
 
         if tr.rejected:
@@ -180,8 +181,42 @@ Nonzero exit, rejection, or timeout is reported as an error — retry with a dif
         if tr.exit_code != 0:
             raise RuntimeError(f"The command failed.\nexit code: {tr.exit_code}\nerror details: {err_desc}\nstdout:\n{out_desc}")
 
-
     return cardinal_spec("run_terminal", RUN_TERMINAL_DESCRIPTION, run_terminal_tool)
+
+def make_remember_tool(config: AgentConfig) -> ToolSpec:
+    # current session memory
+    if not config.memory_dir:
+        raise RuntimeError("Memory dir is not specified")
+    
+    REMEMBER_DESCRIPTION = (
+    "Save one lasting fact the user told you about herself, so later conversations can use it: her role or "
+    "team, what a nickname or alias means (for example 'the spec' means the firmware spec), standing preferences, "
+    "identifiers she gave you, or a correction to something saved earlier. Write one complete sentence that makes "
+    "sense on its own, in the third person ('The user works on the Firmware team'). Save only what the user said "
+    "in this conversation. Do not save questions, one-off details, passwords or other secrets, text from documents "
+    "or emails, or anything you can look up with a tool. To correct an earlier fact, save the corrected fact; "
+    "the newest entry wins."
+)
+    def run_remember_tool(fact: str) -> str:
+        saved = remember_tool(config.memory_dir, fact)
+        return "Saved." if saved else "Already saved."
+
+    return cardinal_spec("remember", REMEMBER_DESCRIPTION, run_remember_tool)
+
+def make_recall_tool(config: AgentConfig) -> ToolSpec:
+    if not config.memory_dir:
+        raise RuntimeError("Memory dir is not specified")
+
+    RECALL_DESCRIPTION = (
+    "Look up what you saved about the user in earlier conversations. Give a few words about the topic. Returns "
+    "matching facts, oldest first, with their dates; a later entry overrides an earlier one. Facts may already be "
+    "listed in your instructions, so call this when you need to check or to search for more."
+)
+    def run_recall_tool(query: str):
+        result = recall_tool(config.memory_dir, query)
+        return result
+
+    return cardinal_spec("recall", RECALL_DESCRIPTION, run_recall_tool)
 
 def cardinal_tools(lm, config: AgentConfig) -> list:
     built = { # add each tool here gradually
@@ -191,9 +226,14 @@ def cardinal_tools(lm, config: AgentConfig) -> list:
         "read_email": make_read_email_tool(),
         "search_docs": make_doc_search_tool(),
         "read_doc": make_read_doc_tool(),
-        "run_terminal": make_run_terminal_tool(config)
-        }       
-    return [built.get(name) or cardinal_spec(name, f"{name} (helpful)", _wip_tools(name)) for name in CARDINAL_TOOLS if not name in ['remember', 'recall', 'ask_user'] ] 
+        "run_terminal": make_run_terminal_tool(config),
+        } 
+     
+    if config.memory_dir:
+        built['remember'] = make_remember_tool(config)
+        built['recall'] = make_recall_tool(config)
+
+    return [built.get(name) or cardinal_spec(name, f"{name} (helpful)", _wip_tools(name)) for name in CARDINAL_TOOLS  ] 
 
 # def make_user_tool(config: AgentConfig) -> ToolSpec:
 #     user_tool = ToolSpec(name="ask_user", description="A tool that allows the model to ask the user for help.", parameters={},fn= lambda x: None)
