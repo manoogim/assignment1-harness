@@ -223,8 +223,10 @@ def make_user_tool(config: AgentConfig) -> ToolSpec:
     
     description = """Call this when you need to ask user for more information, or clarification, or other assistance."""
     def user_tool(question: str):
+        # exceptions will be raised and wrapped in a tool error
         answer = config.user.ask(question)
         return answer
+
     
     return cardinal_spec("ask_user", description, user_tool)
 

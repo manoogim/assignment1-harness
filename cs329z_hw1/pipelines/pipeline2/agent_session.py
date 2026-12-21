@@ -30,7 +30,7 @@ Safety:
 """
 
 def agent_session(lm: LMCallable, tools: Optional[list[ToolSpec]], config: AgentConfig) -> Any:
-    agent_tools = tools if tools is not None else cardinal_tools(lm, config)
+    agent_tools = list(tools) if tools is not None else cardinal_tools(lm, config)
 
     if config.memory_dir:
         agent_tools.append(make_remember_tool(config))
@@ -73,7 +73,7 @@ class AgentSession:
         return [e.msg for e in self.entries]
     
     def set_mode(self, mode: str) -> None:
-        self.mode = mode
+        self.mode = mode.lower()
 
     def make_result(self, text: str, status: StopReason) -> AgentResult:
         return AgentResult(text, status, copy.deepcopy(self.transcript))
@@ -84,8 +84,8 @@ class AgentSession:
         if kind == "user":
             self.memory["users"].append(content)
 
-    def make_feedback(self, content: str, type='error'):                           # an error sent back to the model
-        self.transcript.append({"type": type, "content": content})
+    def make_feedback(self, content: str):                           # an error sent back to the model
+        self.transcript.append({"type": "error", "content": content})
         self.entries.append(Entry(EntryKind.FEEDBACK, {"role": "user", "content": content}))
 
     def record_tool(self, call, result):
@@ -95,25 +95,18 @@ class AgentSession:
         wrapped_msg = f'<tool_result name="{call.name}">\n{shown}\n</tool_result>'
         self.entries.append(Entry(EntryKind.RESULT, {"role": "user", "content": wrapped_msg}))
 
-    def do_action(self, parsed: ParsedResponse) :
+    def do_action(self, parsed: ParsedResponse) -> bool:
         assert parsed.tool_call
-        if self.config.user and self.mode == 'confirm':
-            tool_result = self.registry.approve_call(self.config.user, parsed.tool_call)
-            if tool_result.status == 'denied':
-                self.record_tool(parsed.tool_call, tool_result)
-                malformed = True
-                return malformed
-
-        tool_result = self.registry.execute(parsed.tool_call.name, parsed.tool_call.args)
-        self.record_tool(parsed.tool_call, tool_result)
-        
-        if tool_result.status in ("unknown_tool", "invalid_args"):
-            self.make_feedback(f"{tool_result.content}\n\nRetry with corrected arguments.")
-            malformed = True
+        call = parsed.tool_call
+        gate = self.registry.gate(call, self.config.user, self.mode, self.config.deny_rules)
+        if gate.status == 'ok':
+            result = self.registry.execute(call.name, call.args)  
         else:
-            malformed = False
+            result = gate
+        self.record_tool(call, result)
+        malformed = gate.status in ("unknown_tool", "invalid_args")   # only these count as malformed
         return malformed
-
+    
     def maybe_compact(self):
         if is_compact_needed(self.entries, self.config.context_budget):
             # this func adds error or warning to the transcript

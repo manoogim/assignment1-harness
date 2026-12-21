@@ -1,5 +1,6 @@
 
 
+import re
 from typing import Any
 
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import render_tool_params
@@ -45,6 +46,7 @@ class ToolRegistry:
                 problems.append(f"- {where}: {e.message}" if where else f"- {e.message}")
             reason = f"Invalid arguments for {name}:\n" + "\n".join(problems)
             reason += "\nValid parameters are:\n" + "\n".join(render_tool_params(spec.parameters))
+            reason += "\n\nRetry with corrected arguments."
             return ToolResult("invalid_args", reason)
         return None
 
@@ -59,21 +61,46 @@ class ToolRegistry:
         except Exception as ex:
             return ToolResult("tool_error", f"{type(ex).__name__}: {ex}")
  
-    def approve_call(self, usr: UserIO, tool_call: ToolCall) -> ToolResult:
-        exempt = tool_call.name in ('recall', 'remember', 'ask_user')
-        if exempt:
-            return ToolResult('ok', 'Exempt')
-        
+    def gate(self, tool_call: ToolCall, usr: UserIO, mode: str, deny_rules: tuple[str,...]) -> ToolResult:
+
+        # validity
         problem = self.validate(tool_call.name, tool_call.args)
         if problem is not None:
             return problem
-        
-        a = usr.approve(tool_call)
-        if not a.approved:
-            return ToolResult('denied', f'{a.reason}. Restricted tool access. Ask user for approval.')
-        else:
-            return ToolResult('ok','Approved')
 
+        # deny rules
+        if tool_call.name == 'run_terminal' and deny_rules:
+            cmd = str(tool_call.args.get('cmd', ''))
+            for rule in deny_rules:
+                try:
+                    hit = re.search(rule, cmd)
+                except re.error as ex:
+                    print(f'Bad rule: {ex}')
+                    continue                      # skip a bad rule; don't let it disable the others
+                if hit:
+                    reason =  f"Blocked by deny rule {rule!r}. Do not rephrase the command to get around it; tell the user what you were trying to do."
+                    return ToolResult('denied', reason)
+
+        # approval
+        spec = self.tools[tool_call.name]
+        if spec.read_only or mode == 'auto':
+            return ToolResult('ok', 'Exempt')
+
+        if usr is not None:
+            try:
+                a = usr.approve(tool_call)
+                if not a.approved:
+                    reason = (a.reason or "").strip() or "no reason given"
+                    msg = f"The user denied this call: {reason} Do not retry the same action; propose an alternative or ask the user for preference."
+                    return ToolResult('denied', msg)
+                else:
+                    return ToolResult('ok','Approved')
+            except Exception as ex:
+                return ToolResult("tool_error", f"{type(ex).__name__}: {ex}")
+
+        # fall-through branch , if usr is not set
+        return ToolResult('ok','Approved')
+         
 def tool_registry(tools: list[ToolSpec]) -> Any:
     """Problem (tool_registry).
 
