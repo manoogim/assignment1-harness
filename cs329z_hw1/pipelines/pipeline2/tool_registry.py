@@ -3,7 +3,7 @@
 from typing import Any
 
 from cs329z_hw1.pipelines.pipeline2.tool_protocol import render_tool_params
-from cs329z_hw1.types import ToolResult, ToolSpec
+from cs329z_hw1.types import ToolCall, ToolResult, ToolSpec
 
 import copy
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from cs329z_hw1.types import ToolResult, ToolSpec
+from cs329z_hw1.user import UserIO
 
 """
 
@@ -58,6 +59,20 @@ class ToolRegistry:
         except Exception as ex:
             return ToolResult("tool_error", f"{type(ex).__name__}: {ex}")
  
+    def approve_call(self, usr: UserIO, tool_call: ToolCall) -> ToolResult:
+        exempt = tool_call.name in ('recall', 'remember', 'ask_user')
+        if exempt:
+            return ToolResult('ok', 'Exempt')
+        
+        problem = self.validate(tool_call.name, tool_call.args)
+        if problem is not None:
+            return problem
+        
+        a = usr.approve(tool_call)
+        if not a.approved:
+            return ToolResult('denied', f'{a.reason}. Restricted tool access. Ask user for approval.')
+        else:
+            return ToolResult('ok','Approved')
 
 def tool_registry(tools: list[ToolSpec]) -> Any:
     """Problem (tool_registry).

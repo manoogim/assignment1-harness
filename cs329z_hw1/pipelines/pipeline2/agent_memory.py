@@ -164,7 +164,6 @@ def memory_block(facts, query: str, context_budget: int) -> str:
         chosen = everything
     else:
         chosen = pick_for_block(everything, facts, query, room)
-        # "\n".join(facts[i].format() for i in chosen)
 
     text = BLOCK_HEADER + "\n\n".join(facts[i].format() for i in chosen)
 
