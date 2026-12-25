@@ -1,4 +1,5 @@
 import json
+import re
 
 from cs329z_hw1.types import ParsedResponse, ToolCall
 
@@ -90,15 +91,14 @@ def parse_response(text: str) -> ParsedResponse:
     except Exception as ex:                        # contract: never raises
         return ParsedResponse(text="", tool_call=None, error=f"Could not parse reply: {ex}")
 
-
+OPEN, CLOSE = "<tool_call>", "</tool_call>"
 
 def robust_parse(t: str) -> ParsedResponse:
     n = t.count(OPEN)
     if n == 0:
         return ParsedResponse(t.strip(), None, None)
     if n > 1:
-        # return ParsedResponse(t.strip(), None, f"Found {n} tool calls. Write at most one per reply.")
-        msg = f"Found {n} tool calls in one reply. None of them were run, and any <tool_result> text in your reply was not real. Write exactly one call and stop; the real result arrives in the next message."
+        msg = first_valid_call(t)
         return ParsedResponse(t.strip(), None, msg)
     
     start = t.index(OPEN)
@@ -120,9 +120,31 @@ def robust_parse(t: str) -> ParsedResponse:
     tc = ToolCall(obj["name"], obj["args"])
     return ParsedResponse(rest, tc, None)
 
+CALL_RE = re.compile(re.escape(OPEN) + r"(.*?)" + re.escape(CLOSE), re.S)
 
-OPEN, CLOSE = "<tool_call>", "</tool_call>"
+def first_valid_call(t):
+    for m in CALL_RE.finditer(t):
+        try:
+            obj = json.loads(m.group(1))
+            if isinstance(obj, dict) and isinstance(obj.get("name"), str) and isinstance(obj.get("args"), dict):
+                
+                tc = ToolCall(obj["name"], obj["args"])
+                msg = f"Only one call per reply. Send just this:\n{format_tool_call('', tc)}" 
+                return msg
+        except ValueError:
+            continue
+        
+    return "Only one call per reply. Send one call and stop."
 
+
+ANNOUNCE = re.compile(r"\b(i['\u2018\u2019]ll|i will|let me(?! know)|i['\u2018\u2019]m going to)\s+"
+                      r"(check|look|search|find|read|pull|run|fetch|get|try|review|open)\b", re.I)
+assert ANNOUNCE.match("I’ll check the policy")
+def is_announciation(text):
+    last = re.split(r"(?<=[.!?])\s+", text.strip())[-1]
+    answer = bool(ANNOUNCE.search(last)) and "?" not in last
+    return answer
+   
 def format_tool_call(text: str, call: ToolCall) -> str:
     """Problem (tool_protocol), test adapter.
 

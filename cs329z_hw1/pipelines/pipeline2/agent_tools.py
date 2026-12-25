@@ -69,8 +69,8 @@ Runs its own multi-hop search and returns a short answer with supporting email i
         if answer is None:
             result = 'No answer found.'
         else:
-            support_ids = ", ".join(response.get("support") or []) or "none listed"
-            ids = ", ".join(support_ids)
+            support_ids = response.get("support") or []
+            ids = ", ".join(list(support_ids)) or "none listed"
             result = f'{answer}\nSupporting emails: {ids}'
         return result
     return cardinal_spec("email_qa", description, email_qa_tool)
@@ -131,7 +131,7 @@ Policies may be superseded by later announcements — prefer the newest effectiv
 def make_read_doc_tool() -> ToolSpec:
     desc = """
 Read a window of a document from start_line. 
-Returns text plus end_line and total_lines; continue with start_line=end_line+1.
+Returns text plus header stating range; continue with start_line=end_line+1.
 """
     def format_window(w: dict) -> str:
         # more = (f'Continue with start_line={w["end_line"] + 1}.' if w["end_line"] < w["total_lines"] else "End of document.")
@@ -148,6 +148,7 @@ Returns text plus end_line and total_lines; continue with start_line=end_line+1.
 def make_run_terminal_tool(config: AgentConfig) -> ToolSpec:
     RUN_TERMINAL_DESCRIPTION = """
 Run one shell command in a sandbox (python3 -c '...', grep, awk, jq, etc.). 
+For exact matches use jq (select(.from=="a@b.com")).
 Working dir has emails.jsonl and docs/. 
 Returns exit code, stdout, stderr. 
 Nonzero exit, rejection, or timeout is reported as an error — retry with a different command.
@@ -221,7 +222,7 @@ def make_user_tool(config: AgentConfig) -> ToolSpec:
     if not config.user:
         raise RuntimeError('User is not configured.')
     
-    description = """Call this when you need to ask user for more information, or clarification, or other assistance."""
+    description = """Ask the user one question when you cannot proceed without a fact only the user knows. Do not use it for anything you can look up with a tool."""
     def user_tool(question: str):
         # exceptions will be raised and wrapped in a tool error
         answer = config.user.ask(question)
