@@ -13,14 +13,15 @@ whereas the topic in d06 is non-policy. I tried rephrasing it to be more general
 
 ### Q2 Your tool-call protocol (Problem 6 (tool_protocol)): describe the format you settled on and what led you to it.
 
-Valid JSON formal, since all models know it.
+Valid JSON format, since all models know it.
 
 ### Q3 Your termination rule (Problem 7 (agent_loop)): what does your loop do when the model says it will call a tool (“I’ll look that up”) but writes no call?
 
 I tried adding to the prompt 'Never end your turn by saying something you will do ..' followed by saying what to do instead. But that made it worse, b/c 
 several other tests refused to do anying and said they can't answer based on current info.
 I considered detecting such answer and nudging the LM to call a tool instead .. but detection would be fragile.
-So I ended up addressing it indirectly, by preventing it to happen. That means, I added extra prompt when search docs replied with nothing matched: it said to rephrase the question using synonyms and gave examples.
+I wanted to avoid nudging and tried to address it indirectly, by preventing it to happen. Namely, I added extra prompt when search docs replied with nothing matched: it said to rephrase the question using synonyms and gave examples. The problem surfaced again, when the agent made tool calls, but format syntax was invalid; this was addressed by adding better feedback on tool error.
+Eventually, with running simulations, I added the 'nudge' which once per loop test for empty announcements. The detection is with regex; it is guessing all possible ways to say that something will be done in the future.
 
 ### Q4 Your search tool (Problem 9 (search_docs)): how do you choose the snippet a search result shows, and the window a read returns
 
@@ -60,6 +61,39 @@ Size of stderr is chosen to be 1/3 of stdout, b/c it is typically stack traces a
 - Tier 1: truncate non-user messages by clipping the middle (60 tokens each); so assistant messages and tools go away first; if this brings us within 75% of the budget, we use it and do not go to tier 2.
 - Tier 2: call aux lm to replace user messages with their summary. Prompt instructs to preserve things that must never be compacted away (i.e. 'every email id, doc id, file name, person, date, project and other identifier')
 - Tier 3: If tier-2 didn't bring it within budget, last resort is to further shrink all non-user messages by clipping them to half of their size, until the budget fits.
-Ifn the worst case, it will delete old, small messages
+In the worst case, it will delete old, small messages. This tier was never triggered in testing.
+
+### Q7 What is there? Does it make sense to store as a memory? Is anything missing that would have been useful to remember?
+- In memory-my-team it correctly remembered the team name, which helped answer the next question 'who manages my team' without needing to call ask_user. 
+It also remembered location is Rotterdam - it would be cleaner to treat it as two facts.
+- Similarly it knew which spec it was being referred to in memory-the spec
+- In memorry-corrected-number, it appended the new info correctly, while keeping the old info. Very many corrections could cause memory file to grow, while kepping a small amount of non-stale info.
+
+From users style of communication it could try to deduce knowledge of user's personality traits; this could potentially help in answering questions.
+
+### Q8 Your approval policy - which calls run without approval in confirm mode, and why is that safe?
+Approval is not needed for the following commands:
+
+- ask_user: it would be annoying to ask approval for asking a question
+- remember: fact is written in a file within a well controlled environment
+- recall, search_docs, read_doc, search_emails, digest, email_qa, read_email: no side effects.
+
+
+### Q9 sandbox.py: on your machine, what does it stop a command from doing, and what could a command still do?
+It can't execute any commands :
+- that are not on allow list in sandbox
+- that are denied by my deny-rules
+- that agent otherwise refuses to run
+
+Commands can do anything that python can do, including: display my env variables, get files from internet, create, modify delete files
+
+### Q10 What limitations do you see in your harness as a whole?
+
+- Lacks comprehensive logging beyond transcript.
+- User friendly UI to display context and/or transcript, while running.
+ 
+
+
+
 
 
